@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <title>Project 50 Custom</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+</head>
+
+<body class="bg-black text-white font-sans antialiased">
+    <div class="max-w-md mx-auto min-h-screen flex flex-col p-6">
+
+        <div class="flex justify-between items-start my-8">
+            <button onclick="toggleEditMode()" id="edit-btn"
+                class="text-zinc-500 text-xs border border-zinc-800 px-3 py-1 rounded-full uppercase tracking-tighter">編輯任務</button>
+            <div class="text-right">
+                <h1 class="text-4xl font-black italic tracking-tighter text-blue-500 leading-none">P50</h1>
+                <p class="text-zinc-500 text-[10px] uppercase tracking-[0.2em]">Discipline</p>
+            </div>
+        </div>
+
+        <div class="text-center mb-10">
+            <div id="day-display" class="text-8xl font-bold tracking-tighter">1</div>
+            <p class="text-zinc-500 uppercase text-xs tracking-widest mt-1">Progress Day</p>
+        </div>
+
+        <div id="task-list" class="space-y-3 flex-grow">
+        </div>
+
+        <div id="action-area" class="mt-8 space-y-4">
+            <button id="submit-btn"
+                class="w-full py-4 bg-white text-black rounded-2xl font-bold text-lg active:scale-95 transition-all">
+                完成今日挑戰
+            </button>
+        </div>
+
+        <div id="edit-area" class="hidden mt-8 space-y-4">
+            <button onclick="saveSettings()" class="w-full py-4 bg-blue-600 text-white rounded-2xl font-bold text-lg">
+                儲存新任務清單
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. 配置 (請填入你的資訊) ---
+        const SB_URL = "https://impdjbrxpozcwwgqpnxb.supabase.co";
+        const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImltcGRqYnJ4cG96Y3d3Z3FwbnhiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzAwOTg4ODYsImV4cCI6MjA4NTY3NDg4Nn0.mwVAhnIppfMy1WHpzIMz2DNy5nntl99-xhRYUCix4jc";
+        const supabase = supabase.createClient(SB_URL, SB_KEY);
+
+        let taskItems = []; // 儲存任務字串的陣列
+        let currentStatus = [];
+        let isEditMode = false;
+
+        async function init() {
+            const { data, error } = await supabase.from('progress').select('*').single();
+            if (data) {
+                document.getElementById('day-display').innerText = data.day_number;
+                // 從資料庫讀取自訂設定，若無則用預設
+                taskItems = data.settings || ["早起", "運動 1hr", "閱讀 10 頁", "新技能 1hr", "健康飲食"];
+                currentStatus = new Array(taskItems.length).fill(false);
+                checkAutoReset(data.last_check_in);
+            }
+            renderTasks();
+        }
+
+        // --- 2. 渲染介面 ---
+        function renderTasks() {
+            const container = document.getElementById('task-list');
+            container.innerHTML = taskItems.map((t, i) => {
+                if (isEditMode) {
+                    return `
+                        <div class="flex items-center p-4 bg-zinc-900 rounded-2xl border border-zinc-700">
+                            <input type="text" onchange="updateTaskText(${i}, this.value)" value="${t}" class="bg-transparent w-full text-white outline-none focus:text-blue-400">
+                        </div>
+                    `;
+                } else {
+                    return `
+                        <div onclick="toggleTask(${i})" class="flex items-center p-5 bg-zinc-900 rounded-2xl border ${currentStatus[i] ? 'border-blue-500 bg-blue-500/10' : 'border-zinc-900'} transition-all">
+                            <div class="w-6 h-6 rounded-full border-2 ${currentStatus[i] ? 'bg-blue-500 border-blue-500' : 'border-zinc-700'}"></div>
+                            <span class="ml-4 font-medium ${currentStatus[i] ? 'text-white' : 'text-zinc-500'}">${t}</span>
+                        </div>
+                    `;
+                }
+            }).join('');
+        }
+
+        // --- 3. 邏輯處理 ---
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            document.getElementById('edit-btn').innerText = isEditMode ? "取消" : "編輯任務";
+            document.getElementById('action-area').classList.toggle('hidden', isEditMode);
+            document.getElementById('edit-area').classList.toggle('hidden', !isEditMode);
+            renderTasks();
+        }
+
+        function updateTaskText(index, val) {
+            taskItems[index] = val;
+        }
+
+        function toggleTask(i) {
+            currentStatus[i] = !currentStatus[i];
+            renderTasks();
+        }
+
+        async function saveSettings() {
+            const { error } = await supabase.from('progress').update({ settings: taskItems }).eq('id', 1);
+            if (!error) {
+                alert("任務清單已更新！");
+                toggleEditMode();
+            }
+        }
+
+        document.getElementById('submit-btn').onclick = async () => {
+            if (currentStatus.includes(false)) {
+                alert("紀律！你還沒完成所有項目。");
+                return;
+            }
+            const { data } = await supabase.from('progress').select('*').single();
+            const today = new Date().toISOString().split('T')[0];
+            await supabase.from('progress').update({
+                day_number: data.day_number + 1,
+                last_check_in: today
+            }).eq('id', 1);
+            location.reload();
+        };
+
+        function checkAutoReset(lastDateStr) {
+            if (!lastDateStr) return;
+            const lastDate = new Date(lastDateStr);
+            const today = new Date();
+            const diff = (today - lastDate) / (1000 * 60 * 60 * 24);
+            if (diff >= 2) {
+                alert("挑戰失敗！進度重置。");
+                supabase.from('progress').update({ day_number: 1, last_check_in: null }).eq('id', 1).then(() => location.reload());
+            }
+        }
+
+        init();
+    </script>
+</body>
+
+</html>
